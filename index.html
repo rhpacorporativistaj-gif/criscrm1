@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CRM PRO</title>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+<style>
+body {
+    font-family: Arial;
+    background: #0f172a;
+    color: white;
+    padding: 20px;
+}
+
+h1 { text-align: center; }
+
+.container {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+}
+
+.box {
+    background: #1e293b;
+    padding: 15px;
+    border-radius: 10px;
+    width: 100%;
+}
+
+@media (min-width: 768px) {
+    .box { width: 48%; }
+}
+
+.clientes-box {
+    height: 400px;
+    display: flex;
+    flex-direction: column;
+}
+
+.lista-scroll {
+    flex: 1;
+    overflow-y: auto;
+    margin-top: 10px;
+}
+
+input, textarea, button {
+    width: 100%;
+    margin-top: 8px;
+    padding: 10px;
+    border-radius: 6px;
+    border: none;
+}
+
+button {
+    background: #22c55e;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.cliente {
+    background: #334155;
+    padding: 10px;
+    margin-top: 10px;
+    display: flex;
+    justify-content: space-between;
+}
+
+.obs {
+    background: #475569;
+    padding: 8px;
+    margin-top: 5px;
+    border-radius: 5px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>📊 CRM PRO</h1>
+
+<div class="container">
+
+<div class="box">
+    <h3>Novo Cliente</h3>
+
+    <input id="nome" placeholder="Nome">
+    <input id="telefone" placeholder="Telefone">
+    <input id="email" placeholder="Email">
+    <textarea id="obsPrincipal"></textarea>
+
+    <button onclick="salvarCliente()">Salvar Cliente</button>
+</div>
+
+<div class="box clientes-box">
+    <h3>Clientes</h3>
+
+    <input id="buscar" placeholder="Buscar..." oninput="renderClientes()">
+
+    <button onclick="exportarExcel()">Exportar Excel</button>
+
+    <div id="listaClientes" class="lista-scroll"></div>
+</div>
+
+</div>
+
+<div class="box">
+    <h3>📅 Agendados</h3>
+    <div id="listaAgendados"></div>
+</div>
+
+<div class="box">
+    <h3>Detalhes</h3>
+
+    <div id="detalhes"></div>
+
+    <button id="btnWhats" style="display:none;" onclick="abrirWhats()">WhatsApp</button>
+
+    <input type="datetime-local" id="dataAgendamento">
+    <button onclick="agendarServico()">Agendar</button>
+
+    <div id="agendaInfo"></div>
+
+    <textarea id="novaObs"></textarea>
+    <button onclick="adicionarObs()">Adicionar</button>
+
+    <div id="historico"></div>
+</div>
+
+<script type="module">
+
+/* 🔥 FIREBASE */
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, updateDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBw97...",
+  authDomain: "crma-cl.firebaseapp.com",
+  projectId: "crma-cl"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+/* ===================== VAR ===================== */
+
+let clientes = [];
+let clienteAtual = null;
+
+/* ===================== INIT ===================== */
+
+async function init() {
+    await carregarClientes();
+}
+
+/* ===================== LOAD ===================== */
+
+async function carregarClientes() {
+    clientes = [];
+
+    const snap = await getDocs(collection(db, "clientes"));
+
+    snap.forEach(d => {
+        clientes.push({ id: d.id, ...d.data() });
+    });
+
+    renderClientes();
+    renderAgendados();
+}
+
+/* ===================== SAVE ===================== */
+
+window.salvarCliente = async function() {
+
+    const nome = document.getElementById("nome").value.trim();
+    if (!nome) return alert("Digite nome");
+
+    await addDoc(collection(db, "clientes"), {
+        nome,
+        telefone: telefone.value,
+        email: email.value,
+        obsPrincipal: obsPrincipal.value,
+        historico: [],
+        agendamento: null
+    });
+
+    nome.value = telefone.value = email.value = obsPrincipal.value = "";
+
+    await carregarClientes();
+}
+
+/* ===================== DELETE ===================== */
+
+window.deletarCliente = async function(id) {
+    await deleteDoc(doc(db, "clientes", id));
+    await carregarClientes();
+}
+
+/* ===================== SELECT ===================== */
+
+window.selecionarCliente = function(id) {
+    clienteAtual = clientes.find(c => c.id === id);
+
+    detalhes.innerHTML = `
+        <b>${clienteAtual.nome}</b><br>
+        ${clienteAtual.telefone}<br>
+        ${clienteAtual.email}<br>
+        ${clienteAtual.obsPrincipal}
+    `;
+
+    btnWhats.style.display = "block";
+
+    renderHistorico();
+    renderAgenda();
+}
+
+/* ===================== UPDATE ===================== */
+
+async function atualizarCliente() {
+    await updateDoc(doc(db, "clientes", clienteAtual.id), clienteAtual);
+}
+
+/* ===================== HISTÓRICO ===================== */
+
+window.adicionarObs = async function() {
+    if (!clienteAtual) return;
+
+    clienteAtual.historico.push({
+        texto: novaObs.value,
+        data: new Date().toLocaleString()
+    });
+
+    novaObs.value = "";
+
+    await atualizarCliente();
+    renderHistorico();
+}
+
+function renderHistorico() {
+    historico.innerHTML = "<h4>Histórico</h4>";
+
+    clienteAtual?.historico?.slice().reverse().forEach(h=>{
+        historico.innerHTML += `
+            <div class="obs">
+                <b>${h.data}</b><br>${h.texto}
+            </div>
+        `;
+    });
+}
+
+/* ===================== AGENDA ===================== */
+
+window.agendarServico = async function() {
+    if (!clienteAtual) return;
+
+    clienteAtual.agendamento = dataAgendamento.value;
+
+    await atualizarCliente();
+
+    renderAgenda();
+    renderAgendados();
+}
+
+function renderAgenda() {
+    if (!clienteAtual?.agendamento) return agendaInfo.innerHTML="";
+
+    agendaInfo.innerHTML = `
+        <div class="obs">${new Date(clienteAtual.agendamento).toLocaleString()}</div>
+    `;
+}
+
+/* ===================== LISTA ===================== */
+
+function renderClientes() {
+    listaClientes.innerHTML = "";
+
+    clientes
+    .filter(c => c.nome.toLowerCase().includes(buscar.value.toLowerCase()))
+    .forEach(c => {
+        listaClientes.innerHTML += `
+            <div class="cliente">
+                <span onclick="selecionarCliente('${c.id}')">${c.nome}</span>
+                <button onclick="deletarCliente('${c.id}')">🗑️</button>
+            </div>
+        `;
+    });
+}
+
+function renderAgendados() {
+    listaAgendados.innerHTML = "";
+
+    clientes
+    .filter(c => c.agendamento)
+    .sort((a,b)=>new Date(a.agendamento)-new Date(b.agendamento))
+    .forEach(c=>{
+        listaAgendados.innerHTML += `
+            <div class="cliente" onclick="selecionarCliente('${c.id}')">
+                ${c.nome} - ${new Date(c.agendamento).toLocaleString()}
+            </div>
+        `;
+    });
+}
+
+/* ===================== WHATS ===================== */
+
+window.abrirWhats = function() {
+    let numero = clienteAtual.telefone.replace(/\D/g, "");
+    if (!numero.startsWith("55")) numero = "55" + numero;
+
+    window.open(`https://wa.me/${numero}`);
+}
+
+/* ===================== EXPORT ===================== */
+
+window.exportarExcel = function() {
+    const dados = clientes.map(c => ({
+        Nome: c.nome,
+        Telefone: c.telefone,
+        Email: c.email
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(dados);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Clientes");
+
+    XLSX.writeFile(wb, "clientes.xlsx");
+}
+
+/* ===================== START ===================== */
+
+window.onload = init;
+
+</script>
+
+</body>
+</html>
